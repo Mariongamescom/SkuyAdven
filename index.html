@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>SkunkAdventure</title>
+<style>
+body{margin:0;background:#050807;overflow:hidden;font-family:monospace;color:#cfd8dc;touch-action:none;image-rendering:pixelated}
+
+/* MENU */
+#menu{
+height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;
+background:radial-gradient(circle at center,#0f1f14,#000 70%);
+text-align:center}
+#menu h1{font-size:28px;letter-spacing:4px;color:#e0f2f1;text-shadow:0 0 8px #0f0}
+#menu button{
+padding:10px 16px;border:2px solid #cfd8dc;background:#0d1b14;color:#e0f2f1;
+font-size:14px;margin-top:14px;cursor:pointer;width:150px;border-radius:4px}
+
+/* SKINS */
+#skinsPanel{
+display:none;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+width:260px;background:#0b0f0c;border:2px solid #e0f2f1;padding:14px;border-radius:8px;z-index:100;text-align:center}
+#skinsPanel h2{margin-bottom:10px;font-size:16px}
+#skinsPanel button{margin:6px;padding:6px 12px;font-size:12px;background:#12241a;border:2px solid #fff;color:#fff;cursor:pointer}
+
+/* HUD */
+#hud{position:absolute;bottom:4px;width:100%;display:flex;flex-direction:column;align-items:center;display:none;font-size:10px}
+.bar-container{width:110px;height:6px;border:1px solid #aaa;background:#111;margin:2px}
+.fill{height:100%}
+#hp{background:#66bb6a}
+#xp{background:#4fc3f7}
+#objective{position:absolute;top:4px;left:50%;transform:translateX(-50%);font-size:10px;opacity:.8}
+
+/* JOYSTICKS */
+.joy{position:absolute;width:65px;height:65px;border-radius:50%;border:1px solid rgba(255,255,255,.25)}
+.knob{width:28px;height:28px;border-radius:50%;background:#cfd8dc;position:absolute;left:18px;top:18px}
+#move{bottom:12px;left:12px}
+#attack{bottom:12px;right:12px}
+#attack .knob{background:#81c784}
+canvas{display:none}
+</style>
+</head>
+<body>
+
+<div id="menu">
+<h1>SkunkAdventure</h1>
+<button onclick="startGame()">JOUER</button>
+<button onclick="openSkins()">SKINS</button>
+</div>
+
+<div id="skinsPanel">
+<h2>Choix du skin</h2>
+<button onclick="selectSkin('default')">Moufette Classique</button>
+<button onclick="selectSkin('explorer')">Explorer Marion</button>
+<button onclick="closeSkins()">Retour</button>
+</div>
+
+<canvas id="c"></canvas>
+
+<div id="hud">
+<div class="bar-container"><div id="hp" class="fill"></div></div>
+<div class="bar-container"><div id="xp" class="fill"></div></div>
+</div>
+<div id="objective">Objectif: Tuer 10 Champignas</div>
+
+<div id="move" class="joy"><div class="knob"></div></div>
+<div id="attack" class="joy"><div class="knob"></div></div>
+
+<script>
+const canvas=document.getElementById("c");
+const ctx=canvas.getContext("2d");
+canvas.width=window.innerWidth;
+canvas.height=window.innerHeight;
+
+/* STATE */
+let gameStage=1,kills=0,lastShot=0;
+
+/* PLAYER */
+const player={x:200,y:200,size:22,speed:2,hp:100,xp:0,dx:0,dy:0,dirX:1,dirY:0,skin:"default"};
+const skins={
+default:{hat:false,color:"#111"},
+explorer:{hat:true,color:"#1a1a1a",bag:true,lantern:true}
+};
+
+/* MAP */
+const MAP_WIDTH=2000,MAP_HEIGHT=1200;
+const trees=[],mushrooms=[],enemies=[],shots=[];
+function initMap(){
+trees.length=0;mushrooms.length=0;
+for(let i=0;i<50;i++)trees.push({x:Math.random()*MAP_WIDTH,y:Math.random()*MAP_HEIGHT});
+for(let i=0;i<25;i++)mushrooms.push({x:Math.random()*MAP_WIDTH,y:Math.random()*MAP_HEIGHT});
+}
+initMap();
+
+function spawnEnemy(){enemies.push({x:Math.random()*(MAP_WIDTH-50)+25,y:Math.random()*(MAP_HEIGHT-50)+25,hp:3+gameStage,flash:0});}
+for(let i=0;i<5;i++)spawnEnemy();
+
+/* MENU */
+function startGame(){menu.style.display="none";hud.style.display="flex";canvas.style.display="block";}
+function openSkins(){skinsPanel.style.display="block";}
+function closeSkins(){skinsPanel.style.display="none";}
+function selectSkin(s){player.skin=s;closeSkins();}
+
+/* JOYSTICKS */
+function joy(j,cb){
+const k=j.querySelector(".knob");
+j.ontouchmove=e=>{
+let r=j.getBoundingClientRect(),t=e.touches[0];
+let x=t.clientX-r.left-32,y=t.clientY-r.top-32,d=Math.hypot(x,y);
+if(d>28){x*=28/d;y*=28/d;}
+k.style.transform=`translate(${x}px,${y}px)`;cb(x/28,y/28)};
+j.ontouchend=()=>{k.style.transform="translate(0,0)";cb(0,0)}
+}
+joy(move,(x,y)=>{player.dx=x;player.dy=y;if(Math.abs(x)+Math.abs(y)>0.2){player.dirX=x;player.dirY=y}});
+joy(attack,(x,y)=>{if(gameStage===1&&Math.abs(x)+Math.abs(y)>0.5){player.dirX=x;player.dirY=y;shoot()}});
+
+/* SHOOT */
+function shoot(){
+const now=Date.now();if(now-lastShot<200)return;lastShot=now;
+shots.push({x:player.x,y:player.y,vx:player.dirX*6,vy:player.dirY*6,life:25})
+}
+
+/* UPDATE */
+function update(){
+player.x=Math.min(Math.max(player.x+player.dx*player.speed,0),MAP_WIDTH);
+player.y=Math.min(Math.max(player.y+player.dy*player.speed,0),MAP_HEIGHT);
+
+shots.forEach(s=>{s.x+=s.vx;s.y+=s.vy;s.life--});
+enemies.forEach(e=>{
+const dx=player.x-e.x,dy=player.y-e.y,d=Math.hypot(dx,dy);
+if(d>0){e.x+=dx/d*0.5;e.y+=dy/d*0.5}
+if(d<24)player.hp-=0.1
+});
+
+let newEnemies=0;
+shots.forEach(s=>{enemies.forEach(e=>{
+if(Math.hypot(s.x-e.x,s.y-e.y)<18){e.hp--;e.flash=5;s.life=0;if(e.hp<=0&&!e.dead){e.dead=true;kills++;player.xp+=1;newEnemies++}}})});
+for(let i=0;i<newEnemies;i++)spawnEnemy();
+enemies.forEach(e=>{if(e.flash>0)e.flash--});
+for(let i=shots.length-1;i>=0;i--)if(shots[i].life<=0)shots.splice(i,1);
+for(let i=enemies.length-1;i>=0;i--)if(enemies[i].dead)enemies.splice(i,1);
+
+hp.style.width=Math.max(player.hp,0)+"%";
+xp.style.width=(player.xp*10)+"%";
+
+if(gameStage===1)objective.textContent=`Objectif: Tuer 10 Champignas (${kills}/10)`;
+else if(gameStage===2)objective.textContent=`Objectif: Trouver la bobo banane`;
+
+if(kills>=10&&gameStage===1){gameStage=2;player.x=300;player.y=300;enemies.length=0;shots.length=0;mushrooms.length=0}
+
+if(gameStage===2){
+const bx=500,by=350;
+if(Math.hypot(player.x-bx,player.y-by)<20){gameStage=3;player.x=400;player.y=400}
+}
+}
+
+/* DRAW FOREST */
+function drawTrees(camX,camY){
+trees.forEach(t=>{
+const x=t.x-camX+canvas.width/2,y=t.y-camY+canvas.height/2;
+ctx.fillStyle="rgba(0,0,0,.4)";
+ctx.beginPath();ctx.ellipse(x,y+10,18,6,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="#3b2a1a";ctx.fillRect(x-4,y-28,8,28);
+ctx.fillStyle="#0d1f14";ctx.beginPath();ctx.arc(x,y-32,18,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="#163524";ctx.beginPath();ctx.arc(x+5,y-30,14,0,Math.PI*2);ctx.fill()
+});
+ctx.fillStyle="rgba(20,40,30,.25)";
+for(let i=0;i<8;i++)ctx.fillRect(0,i*80+Math.sin(Date.now()/2000+i)*10,canvas.width,40)
+}
+
+function drawMushrooms(camX,camY){
+mushrooms.forEach(m=>{
+const x=m.x-camX+canvas.width/2,y=m.y-camY+canvas.height/2,pulse=Math.sin(Date.now()/300);
+ctx.fillStyle="#2e7d32";ctx.fillRect(x-3,y,6,10);
+ctx.fillStyle=`rgba(${120+Math.sin(Date.now()/200)*40},0,180,.9)`;
+ctx.beginPath();ctx.arc(x,y-4,10+pulse*2,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="#ff00ff";ctx.fillRect(x-2,y-8,2,2);ctx.fillRect(x+2,y-6,2,2)
+})
+}
+
+function drawEnemies(camX,camY){
+enemies.forEach(e=>{
+const x=e.x-camX+canvas.width/2,y=e.y-camY+canvas.height/2;
+ctx.fillStyle=e.flash?"#fff":"#4a148c";
+ctx.beginPath();ctx.arc(x,y,16,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="#00ff66";ctx.fillRect(x-4,y,8,14);
+ctx.fillStyle="rgba(0,255,150,.3)";
+ctx.beginPath();ctx.arc(x+Math.sin(Date.now()/200)*10,y-10,6,0,Math.PI*2);ctx.fill()
+})
+}
+
+/* HOUSE LEVEL */
+function drawLevel2(camX,camY){
+ctx.fillStyle="#0b0b12";ctx.fillRect(0,0,canvas.width,canvas.height);
+const g=ctx.createRadialGradient(canvas.width/2,canvas.height/2,50,canvas.width/2,canvas.height/2,400);
+g.addColorStop(0,"rgba(0,0,0,0)");g.addColorStop(1,"rgba(0,0,0,.8)");
+ctx.fillStyle=g;ctx.fillRect(0,0,canvas.width,canvas.height);
+
+ctx.fillStyle="#1a1a22";ctx.fillRect(80,80,canvas.width-160,canvas.height-160);
+ctx.fillStyle="#2a2a35";
+ctx.fillRect(80,80,canvas.width-160,10);
+ctx.fillRect(80,canvas.height-90,canvas.width-160,10);
+ctx.fillRect(80,80,10,canvas.height-160);
+ctx.fillRect(canvas.width-90,80,10,canvas.height-160);
+
+ctx.fillStyle="#3e2723";ctx.fillRect(150,120,120,80); // chambre
+ctx.fillStyle="#37474f";ctx.fillRect(canvas.width-260,140,120,80); // salon
+ctx.fillStyle="#263238";ctx.fillRect(canvas.width/2-30,80,60,canvas.height-160); // couloir
+
+const bx=500-camX+canvas.width/2,by=350-camY+canvas.height/2;
+ctx.fillStyle="yellow";ctx.beginPath();ctx.arc(bx,by,8,0,Math.PI*2);ctx.fill()
+}
+
+/* PLAYER DRAW */
+function drawPlayer(camX,camY){
+const skin=skins[player.skin],px=canvas.width/2,py=canvas.height/2;
+ctx.fillStyle="rgba(0,0,0,.5)";ctx.beginPath();ctx.ellipse(px,py+16,18,8,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle=skin.color;ctx.beginPath();ctx.ellipse(px,py,24,16,0,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="white";ctx.fillRect(px+4,py-15,8,30);
+ctx.beginPath();ctx.ellipse(px-20,py-10,12,20,Math.PI/4,0,Math.PI*2);ctx.fill();
+ctx.fillStyle="white";ctx.fillRect(px-23,py-25,7,22);
+if(skin.hat){ctx.fillStyle="#5c3b1e";ctx.fillRect(px-14,py-30,28,6);ctx.fillRect(px-8,py-40,16,10)}
+if(skin.bag){ctx.fillStyle="#3e2723";ctx.fillRect(px-15,py+2,10,14)}
+if(skin.lantern){ctx.fillStyle="#ffd54f";ctx.beginPath();ctx.arc(px+12,py-2,4,0,Math.PI*2);ctx.fill()}
+}
+
+/* DRAW */
+function draw(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+const camX=player.x,camY=player.y;
+if(gameStage===1){ctx.fillStyle="#0a260a";ctx.fillRect(0,0,canvas.width,canvas.height);drawTrees(camX,camY);drawMushrooms(camX,camY);drawEnemies(camX,camY)}
+else if(gameStage===2){drawLevel2(camX,camY)}
+else{ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle="#000";ctx.font="20px monospace";ctx.fillText("COMING SOON",canvas.width/2-80,canvas.height/2)}
+
+shots.forEach(s=>{const sx=s.x-camX+canvas.width/2,sy=s.y-camY+canvas.height/2;ctx.fillStyle="rgba(0,255,0,.7)";ctx.beginPath();ctx.arc(sx,sy,6,0,Math.PI*2);ctx.fill()});
+drawPlayer(camX,camY)
+}
+
+function loop(){update();draw();requestAnimationFrame(loop)}
+loop();
+</script>
+</body>
+</html>
